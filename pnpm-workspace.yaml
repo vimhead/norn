@@ -1,6 +1,8 @@
 packages:
   - packages/*
 
-onlyBuiltDependencies:
-  - bun
-  - esbuild
+allowBuilds:
+  bun: true
+  esbuild: true
+  "@google/genai": false
+  protobufjs: false

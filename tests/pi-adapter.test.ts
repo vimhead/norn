@@ -51,12 +51,14 @@ async function createAdapterFixture(
 			stderr: "",
 			code: 0,
 			killed: false,
+			truncated: false,
 		},
 		workflowsResult: {
 			stdout: '{"intro":""}',
 			stderr: "",
 			code: 0,
 			killed: false,
+			truncated: false,
 		},
 		isProjectTrusted: true,
 		tools: [],
@@ -65,10 +67,13 @@ async function createAdapterFixture(
 		warnings: [],
 		start: () => runner.emit({ type: "session_start", reason: "startup" }),
 		before: async (systemPrompt) => {
-			const result = await runner.emitBeforeAgentStart("task", undefined, {
-				cwd,
-				forceSystemPrompt: systemPrompt,
-			});
+			const result = await runner.emitBeforeAgentStart(
+				{ messageType: "user", prompt: "task", images: undefined },
+				{
+					cwd,
+					forceSystemPrompt: systemPrompt,
+				},
+			);
 			const updatedPrompt = result.systemPromptOptions.forceSystemPrompt;
 			return updatedPrompt !== undefined && updatedPrompt !== systemPrompt
 				? { systemPrompt: updatedPrompt }
@@ -172,6 +177,7 @@ test("adapter loads at session start and only appends cached context when a prom
 		stderr: "",
 		code: 0,
 		killed: false,
+		truncated: false,
 	};
 	const nextBase = "Changed system prompt\nNew extension content";
 	const next = await fixture.before(nextBase);
@@ -296,6 +302,7 @@ test("changing the executable invalidates context without running a subprocess a
 		stderr: "",
 		code: 0,
 		killed: false,
+		truncated: false,
 	};
 	await fixture.start();
 	assert.ok(
@@ -318,6 +325,7 @@ test("adapter delivers runtime workflow XML verbatim and refreshes or removes it
 		stderr: "",
 		code: 0,
 		killed: false,
+		truncated: false,
 	};
 	await fixture.start();
 	const first = await fixture.before("Custom prompt");
@@ -331,6 +339,7 @@ test("adapter delivers runtime workflow XML verbatim and refreshes or removes it
 		stderr: "",
 		code: 0,
 		killed: false,
+		truncated: false,
 	};
 	assert.ok(
 		(await fixture.before("Custom prompt"))?.systemPrompt?.includes(intro),
@@ -364,25 +373,61 @@ const failures: [string, ExecResult | Error][] = [
 	["missing executable", new Error("secret diagnostic")],
 	[
 		"nonzero exit",
-		{ stdout: "secret diagnostic", stderr: "", code: 1, killed: false },
+		{
+			stdout: "secret diagnostic",
+			stderr: "",
+			code: 1,
+			killed: false,
+			truncated: false,
+		},
 	],
 	[
 		"timeout",
-		{ stdout: '{"intro":"partial"}', stderr: "", code: 0, killed: true },
+		{
+			stdout: '{"intro":"partial"}',
+			stderr: "",
+			code: 0,
+			killed: true,
+			truncated: false,
+		},
 	],
 	[
 		"invalid JSON",
-		{ stdout: "secret diagnostic", stderr: "", code: 0, killed: false },
+		{
+			stdout: "secret diagnostic",
+			stderr: "",
+			code: 0,
+			killed: false,
+			truncated: false,
+		},
 	],
-	["null response", { stdout: "null", stderr: "", code: 0, killed: false }],
-	["missing intro", { stdout: "{}", stderr: "", code: 0, killed: false }],
+	[
+		"null response",
+		{ stdout: "null", stderr: "", code: 0, killed: false, truncated: false },
+	],
+	[
+		"missing intro",
+		{ stdout: "{}", stderr: "", code: 0, killed: false, truncated: false },
+	],
 	[
 		"wrong intro type",
-		{ stdout: '{"intro":42}', stderr: "", code: 0, killed: false },
+		{
+			stdout: '{"intro":42}',
+			stderr: "",
+			code: 0,
+			killed: false,
+			truncated: false,
+		},
 	],
 	[
 		"empty intro",
-		{ stdout: '{"intro":"  "}', stderr: "", code: 0, killed: false },
+		{
+			stdout: '{"intro":"  "}',
+			stderr: "",
+			code: 0,
+			killed: false,
+			truncated: false,
+		},
 	],
 	[
 		"oversized intro",
@@ -391,6 +436,7 @@ const failures: [string, ExecResult | Error][] = [
 			stderr: "",
 			code: 0,
 			killed: false,
+			truncated: false,
 		},
 	],
 ];
@@ -423,6 +469,7 @@ for (const [label, result] of failures) {
 			stderr: "",
 			code: 0,
 			killed: false,
+			truncated: false,
 		};
 		assert.equal(await fixture.before("base"), undefined);
 		assert.equal(fixture.calls.length, 2);

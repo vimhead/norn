@@ -386,7 +386,7 @@ test(
 		await session.prompt("Task with Pi's default prompt");
 		assert.ok(
 			lastRequest(captured).systemPrompt.startsWith(
-				"You are an expert coding assistant",
+				"You are a coding assistant running inside pi",
 			),
 		);
 		assert.ok(lastRequest(captured).systemPrompt.includes("Pi documentation"));
