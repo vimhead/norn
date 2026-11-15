@@ -27,6 +27,9 @@ process.env.PI_PACKAGE_DIR = await materializePiAssets({
 registerBunOAuthFlows();
 const { main } = await import("../cli.ts");
 await main(process.argv.slice(2), {
-	kind: "embedded",
-	bundle: documentationAssets,
+	documentationSource: {
+		kind: "embedded",
+		bundle: documentationAssets,
+	},
+	invocation: [process.execPath],
 });

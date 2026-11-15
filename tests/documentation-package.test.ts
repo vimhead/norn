@@ -220,6 +220,62 @@ void [plugin, client];
 			join(consumer, "workflow"),
 			{ recursive: true },
 		);
+		const workflowRoot = join(consumer, "workflow");
+		await writeFile(
+			join(workflowRoot, "package.json"),
+			JSON.stringify({
+				private: true,
+				scripts: { launch: "norn runs start greet" },
+			}),
+		);
+		for (const launcher of [
+			{
+				name: "npm-bin",
+				executable: join(consumer, "node_modules/.bin/norn"),
+				args: ["runs", "start", "greet"],
+			},
+			{
+				name: "npm-run",
+				executable: "npm",
+				args: ["run", "--silent", "launch"],
+			},
+			{
+				name: "direct-mjs",
+				executable: process.execPath,
+				args: [cli, "runs", "start", "greet"],
+			},
+		]) {
+			const stdout = await new Promise<string>((resolveLaunch, reject) => {
+				const child = execFile(
+					launcher.executable,
+					launcher.args,
+					{ cwd: workflowRoot, env: environment, timeout: 15000 },
+					(error, stdout, stderr) => {
+						if (error)
+							reject(
+								new Error(`${launcher.name}: ${stderr || stdout}`, {
+									cause: error,
+								}),
+							);
+						else resolveLaunch(stdout);
+					},
+				);
+				child.stdin!.end(JSON.stringify({ args: { name: launcher.name } }));
+			});
+			const started = JSON.parse(stdout).run;
+			await access(join(started.path, "current/manifest.json"));
+			const waited = await execute(
+				process.execPath,
+				[cli, "runs", "wait", started.id],
+				{ cwd: workflowRoot, env: environment, timeout: 15000 },
+			);
+			const finished = JSON.parse(waited.stdout).run;
+			assert.equal(finished.status, "completed", waited.stdout);
+			assert.equal(
+				await readFile(join(finished.paths.workspace, "greeting.txt"), "utf8"),
+				`Hello, ${launcher.name}!\n`,
+			);
+		}
 		await cp(
 			join(documentation.paths.examples, "caller-selected-continuation"),
 			join(consumer, "continuation"),

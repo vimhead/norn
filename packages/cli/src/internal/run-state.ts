@@ -12,10 +12,16 @@ import type {
 import { isNodeError } from "@vimhead.dev/norn-core/errors";
 import {
 	readRunLaunchRequest,
+	readOptionalRunLaunchRequest,
+	type NornRunResumeRequest,
 	readOptionalRunResumeRequest,
 	RESUME_START_GRACE_MS,
 } from "./launch-request.ts";
 import { getRunLeaseHealth } from "./run-lease.ts";
+import {
+	EXECUTOR_START_TIMEOUT_MS,
+	NornExecutorStartup,
+} from "./executor-startup.ts";
 import { writeJsonAtomically } from "@vimhead.dev/norn-core/atomic-files";
 import {
 	createRunFileCoordinator,
@@ -401,6 +407,27 @@ export async function getRunInfo(runRoot: string): Promise<NornRunInfo> {
 			pendingResume.status === "fulfilled"
 				? pendingResume.request
 				: undefined;
+		const launchRequest =
+			state.status === "running"
+				? await readOptionalRunLaunchRequest(runRoot)
+				: undefined;
+		const startup = launchRequest
+			? await new NornExecutorStartup({
+					runRoot,
+					request: launchRequest,
+				}).readResult()
+			: undefined;
+		const startupFailure =
+			startup?.status === "failed"
+				? {
+						workflowId: state.entrypointWorkflowId,
+						error: startup.error,
+						failedAt: startup.at,
+					}
+				: undefined;
+		const isStartupOverdue =
+			startup?.status === "starting" &&
+			Date.now() - Date.parse(startup.at) >= EXECUTOR_START_TIMEOUT_MS;
 		return {
 			version: state.version,
 			id: state.id,
@@ -412,15 +439,22 @@ export async function getRunInfo(runRoot: string): Promise<NornRunInfo> {
 			},
 			entrypointWorkflowId: state.entrypointWorkflowId,
 			currentWorkflowId: state.current?.workflowId,
-			status: resumeRequest ? "running" : state.status,
-			health: resumeRequest
-				? await getPendingResumeHealth(runRoot, resumeRequest.createdAt)
-				: await runHealth(runRoot, state.status),
+			status: startupFailure
+				? "failed"
+				: resumeRequest
+					? "running"
+					: state.status,
+			health:
+				startupFailure || isStartupOverdue
+					? "unhealthy"
+					: resumeRequest
+						? await getPendingResumeHealth(runRoot, resumeRequest)
+						: await runHealth(runRoot, state.status),
 			interruption: resumeRequest ? undefined : runInterruption(state),
 			outcome: runOutcome(state),
-			failed: runFailure(state),
+			failed: startupFailure ?? runFailure(state),
 			startedAt: state.startedAt,
-			updatedAt: state.updatedAt,
+			updatedAt: startupFailure?.failedAt ?? state.updatedAt,
 		};
 	} catch (error) {
 		if (!isNodeError(error) || error.code !== "ENOENT") throw error;
@@ -465,11 +499,21 @@ function runRootCandidates(sessionCwd: string, run: string): string[] {
 
 async function getPendingResumeHealth(
 	runRoot: string,
-	requestedAt: string,
+	request: NornRunResumeRequest,
 ): Promise<NornRunHealth> {
+	const startup = await new NornExecutorStartup({
+		runRoot,
+		request,
+	}).readResult();
+	if (
+		startup?.status === "failed" ||
+		(startup?.status === "starting" &&
+			Date.now() - Date.parse(startup.at) >= EXECUTOR_START_TIMEOUT_MS)
+	)
+		return "unhealthy";
 	const health = await getRunLeaseHealth(runRoot);
 	return health === "healthy" ||
-		Date.now() - Date.parse(requestedAt) < RESUME_START_GRACE_MS
+		Date.now() - Date.parse(request.createdAt) < RESUME_START_GRACE_MS
 		? "healthy"
 		: "unhealthy";
 }
@@ -495,6 +539,18 @@ async function readNornRunInfo(
 
 async function getLaunchedRunInfo(runRoot: string): Promise<NornRunInfo> {
 	const launchRequest = await readRunLaunchRequest(runRoot);
+	const startup = await new NornExecutorStartup({
+		runRoot,
+		request: launchRequest,
+	}).readResult();
+	const failure =
+		startup?.status === "failed"
+			? {
+					workflowId: launchRequest.workflowId,
+					error: startup.error,
+					failedAt: startup.at,
+				}
+			: undefined;
 	return {
 		version: launchRequest.version,
 		id: launchRequest.id,
@@ -506,10 +562,16 @@ async function getLaunchedRunInfo(runRoot: string): Promise<NornRunInfo> {
 		},
 		entrypointWorkflowId: launchRequest.workflowId,
 		currentWorkflowId: launchRequest.workflowId,
-		status: "running",
-		health: "healthy",
+		status: failure ? "failed" : "running",
+		health:
+			failure ||
+			Date.now() - Date.parse(launchRequest.createdAt) >=
+				EXECUTOR_START_TIMEOUT_MS
+				? "unhealthy"
+				: "healthy",
+		failed: failure,
 		startedAt: launchRequest.createdAt,
-		updatedAt: launchRequest.createdAt,
+		updatedAt: failure?.failedAt ?? launchRequest.createdAt,
 	};
 }
 

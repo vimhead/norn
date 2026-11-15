@@ -217,7 +217,16 @@ function parseRunLeaseOwner(value: unknown): NornRunLeaseOwner | undefined {
 }
 
 function isRunLeaseStale(owner: NornRunLeaseOwner): boolean {
-	return Date.now() - Date.parse(owner.heartbeatAt) > HEARTBEAT_TTL_MS;
+	if (Date.now() - Date.parse(owner.heartbeatAt) > HEARTBEAT_TTL_MS)
+		return true;
+	if (owner.pid > 0) {
+		try {
+			process.kill(owner.pid, 0);
+		} catch (error) {
+			if (isNodeError(error) && error.code === "ESRCH") return true;
+		}
+	}
+	return false;
 }
 
 async function isRunLeaseDirectoryStale(lockRoot: string): Promise<boolean> {

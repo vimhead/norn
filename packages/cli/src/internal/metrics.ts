@@ -9,7 +9,8 @@ import type {
 	NornWorkflowMetrics,
 } from "@vimhead.dev/norn";
 import { runCurrentRoot } from "./run-store.ts";
-import { RUN_STATE_FILE_NAME } from "./run-state.ts";
+import { getRunInfo, RUN_STATE_FILE_NAME } from "./run-state.ts";
+import { readOptionalRunLaunchRequest } from "./launch-request.ts";
 import { isNodeError } from "@vimhead.dev/norn-core/errors";
 import {
 	addAgentUsage,
@@ -60,11 +61,21 @@ type OpenCommandMetrics = {
 
 export async function readRunMetrics(runRoot: string): Promise<NornRunMetrics> {
 	const currentRoot = runCurrentRoot(runRoot);
-	const [state, events] = await Promise.all([
-		readRunStateSnapshot(currentRoot),
-		readManifestEvents(join(currentRoot, "manifest.json")),
-	]);
-	return calculateRunMetrics(events, state, new Date());
+	try {
+		const [state, events] = await Promise.all([
+			readRunStateSnapshot(currentRoot),
+			readManifestEvents(join(currentRoot, "manifest.json")),
+		]);
+		return calculateRunMetrics(events, state, new Date());
+	} catch (error) {
+		if (
+			!isNodeError(error) ||
+			error.code !== "ENOENT" ||
+			!(await readOptionalRunLaunchRequest(runRoot))
+		)
+			throw error;
+		return calculateRunMetrics([], await getRunInfo(runRoot), new Date());
+	}
 }
 
 export function calculateRunMetrics(

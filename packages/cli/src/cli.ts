@@ -1,11 +1,15 @@
 import { main as runPi } from "@earendil-works/pi-coding-agent";
-import {
-	type DeletedNornRunInfo,
-	type NornAnyWorkflowDeclaration,
-	type NornRunInfo,
-} from "@vimhead.dev/norn";
+import { type DeletedNornRunInfo, type NornRunInfo } from "@vimhead.dev/norn";
 import { isNodeError } from "@vimhead.dev/norn-core/errors";
-import { spawn } from "node:child_process";
+import {
+	NornDetachedExecutor,
+	type NornExecutorArgv,
+} from "./internal/detached-executor.ts";
+import {
+	EXECUTOR_START_TIMEOUT_MS,
+	NornExecutorStartup,
+	NornExecutorStartupError,
+} from "./internal/executor-startup.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	chmod,
@@ -17,9 +21,8 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { Value } from "typebox/value";
 import {
 	NORN_BUILD_INFO,
@@ -41,10 +44,11 @@ import {
 } from "./internal/errors.ts";
 import {
 	clearRunResumeRequest,
-	readRunLaunchRequest,
+	readOptionalRunLaunchRequest,
 	readRunResumeRequest,
 	writeRunLaunchRequest,
 	writeRunResumeRequest,
+	type NornRunLaunchRequest,
 	type NornRunResumeRequest,
 } from "./internal/launch-request.ts";
 import { readRunMetrics } from "./internal/metrics.ts";
@@ -144,7 +148,7 @@ const COMMANDS: readonly CliCommand[] = [
 		output:
 			"JSON object under documentation with storage, version, commit, assetDigest, and absolute paths. NORN_DOCS_CACHE_DIR overrides the binary cache directory.",
 		examples: ["norn docs inspect"],
-		execute: async (args, documentationSource) => {
+		execute: async (args, { documentationSource }) => {
 			assertNoExtraArgs("docs inspect", args);
 			writeJson({
 				documentation: await resolveCliDocumentation(documentationSource),
@@ -160,18 +164,12 @@ const COMMANDS: readonly CliCommand[] = [
 		output:
 			"JSON object with introduction text under intro. Uses the same asset resolution and NORN_DOCS_CACHE_DIR override as docs inspect.",
 		examples: ["norn docs intro"],
-		execute: async (args, documentationSource) => {
+		execute: async (args, { documentationSource, invocation }) => {
 			assertNoExtraArgs("docs intro", args);
 			writeJson({
 				intro: renderNornDocumentationIntro({
 					documentation: await resolveCliDocumentation(documentationSource),
-					invocation:
-						documentationSource.kind === "embedded"
-							? [process.execPath]
-							: [
-									process.execPath,
-									fileURLToPath(new URL("../bin/norn.mjs", import.meta.url)),
-								],
+					invocation,
 				}),
 			});
 		},
@@ -266,9 +264,9 @@ const COMMANDS: readonly CliCommand[] = [
 		examples: [
 			'printf \'{"args":{"task":"Add tests"}}\' | norn runs start example.plan',
 		],
-		execute: async (args) => {
+		execute: async (args, { invocation }) => {
 			const workflowId = requiredArg("runs start", args, 0, "workflow id");
-			await startRun(workflowId, args.slice(1));
+			await startRun({ workflowId, commandArgs: args.slice(1), invocation });
 		},
 	},
 	{
@@ -284,9 +282,9 @@ const COMMANDS: readonly CliCommand[] = [
 		examples: [
 			'printf \'{"args":{"decision":"accept"}}\' | norn runs resume quiet-river-lantern',
 		],
-		execute: async (args) => {
+		execute: async (args, { invocation }) => {
 			const run = requiredArg("runs resume", args, 0, "run");
-			await resumeRun(run, args.slice(1));
+			await resumeRun({ run, args: args.slice(1), invocation });
 		},
 	},
 	{
@@ -590,21 +588,27 @@ const HUMAN_COMMAND_SUMMARIES: Readonly<Record<string, string>> = {
 	help: "Show concise command help.",
 };
 
+type NornCliContext = {
+	readonly documentationSource: NornDocumentationSource;
+	readonly invocation: NornExecutorArgv;
+};
+
 export async function main(
 	args: readonly string[],
-	documentationSource: NornDocumentationSource,
+	context: NornCliContext,
 ): Promise<void> {
 	if (args[0] === "pi") {
 		await runPi([...args.slice(1)]);
 		return;
 	}
 	try {
-		await runCommand(args, documentationSource);
+		await runCommand(args, context);
 	} catch (error) {
 		writeJson({
 			error: {
 				code: errorCode(error),
 				message: errorMessage(error),
+				...(error instanceof NornExecutorStartupError ? error.details : {}),
 				...(error instanceof NornProjectLoadError
 					? { isComplete: error.isComplete, diagnostics: error.diagnostics }
 					: {}),
@@ -616,7 +620,7 @@ export async function main(
 
 async function runCommand(
 	args: readonly string[],
-	documentationSource: NornDocumentationSource,
+	context: NornCliContext,
 ): Promise<void> {
 	if (args.length === 0) {
 		writeCliHelp([]);
@@ -633,7 +637,7 @@ async function runCommand(
 	}
 	const command = findCliCommand(args);
 	if (!command) throw new Error(`Unknown norn command: ${args.join(" ")}`);
-	await command.execute(args.slice(command.path.length), documentationSource);
+	await command.execute(args.slice(command.path.length), context);
 }
 
 type CliCommand = {
@@ -649,7 +653,7 @@ type CliCommand = {
 	readonly hidden?: true;
 	readonly execute: (
 		args: readonly string[],
-		documentationSource: NornDocumentationSource,
+		context: NornCliContext,
 	) => Promise<void> | void;
 };
 
@@ -1096,10 +1100,15 @@ async function inspectProject(): Promise<void> {
 	writeJson({ project, isComplete, diagnostics });
 }
 
-async function startRun(
-	workflowId: string,
-	commandArgs: readonly string[],
-): Promise<void> {
+async function startRun({
+	workflowId,
+	commandArgs,
+	invocation,
+}: {
+	readonly workflowId: string;
+	readonly commandArgs: readonly string[];
+	readonly invocation: NornExecutorArgv;
+}): Promise<void> {
 	assertNoStructuredInputArgs("runs start", commandArgs);
 	const project = await loadNornProject(process.cwd());
 	const workflow = project.registry.workflowById(workflowId);
@@ -1115,7 +1124,7 @@ async function startRun(
 	const runRoot = resolve(project.projectRoot, RUNS_ROOT, id);
 	await mkdir(runRoot, { recursive: true });
 	const createdAt = new Date().toISOString();
-	await writeRunLaunchRequest(runRoot, {
+	const request: NornRunLaunchRequest = {
 		version: 2,
 		type: "run",
 		id,
@@ -1124,21 +1133,24 @@ async function startRun(
 		args,
 		configOverride,
 		createdAt,
-	});
-	await startDetachedExecuteRun(id, project.projectRoot);
-	writeJson({
-		run: startedRunInfo({
-			id,
-			name,
-			workflow,
-			runRoot,
-			projectRoot: project.projectRoot,
-			createdAt,
-		}),
-	});
+	};
+	await writeRunLaunchRequest(runRoot, request);
+	await new NornDetachedExecutor({
+		invocation,
+		startupTimeoutMs: EXECUTOR_START_TIMEOUT_MS,
+	}).start({ projectRoot: project.projectRoot, runRoot, request });
+	writeJson({ run: await getRunInfo(runRoot) });
 }
 
-async function resumeRun(run: string, args: readonly string[]): Promise<void> {
+async function resumeRun({
+	run,
+	args,
+	invocation,
+}: {
+	readonly run: string;
+	readonly args: readonly string[];
+	readonly invocation: NornExecutorArgv;
+}): Promise<void> {
 	assertNoStructuredInputArgs("runs resume", args);
 	const project = await loadNornProject(process.cwd());
 	const runRoot = await resolveRunRoot(project.projectRoot, run);
@@ -1162,7 +1174,10 @@ async function resumeRun(run: string, args: readonly string[]): Promise<void> {
 		await lease.release();
 	}
 	try {
-		await startDetachedExecuteRun(request.id, project.projectRoot);
+		await new NornDetachedExecutor({
+			invocation,
+			startupTimeoutMs: EXECUTOR_START_TIMEOUT_MS,
+		}).start({ projectRoot: project.projectRoot, runRoot, request });
 	} catch (error) {
 		await removeResumeRequest({ runRoot, request });
 		throw error;
@@ -1299,6 +1314,8 @@ async function executeRun(runId: string): Promise<void> {
 	const request =
 		(await readOptionalRunLaunchRequest(runRoot)) ??
 		(await readRunResumeRequest(runRoot));
+	const startup = new NornExecutorStartup({ runRoot, request });
+	let isExecutorReady = false;
 	try {
 		const agentDir = resolveNornAgentDirectory({
 			home: homedir(),
@@ -1312,6 +1329,10 @@ async function executeRun(runId: string): Promise<void> {
 			signal: abortController.signal,
 			gateMode: "pause",
 			config: project.projectConfig,
+			onExecutorReady: async () => {
+				await startup.acknowledge();
+				isExecutorReady = true;
+			},
 		});
 		engine.registerWorkflows(project.definitions);
 		if (request.type === "run") {
@@ -1325,10 +1346,14 @@ async function executeRun(runId: string): Promise<void> {
 		} else {
 			await engine.resumeRequestedWorkflow({ runRoot, request });
 		}
+	} catch (error) {
+		if (!isExecutorReady) await startup.fail(errorMessage(error));
+		throw error;
 	} finally {
-		if (request.type === "run")
-			await rm(join(runRoot, "launch-request.json"), { force: true });
-		else await removeResumeRequest({ runRoot, request });
+		if (request.type === "run") {
+			if (isExecutorReady)
+				await rm(join(runRoot, "launch-request.json"), { force: true });
+		} else await removeResumeRequest({ runRoot, request });
 	}
 }
 
@@ -1411,68 +1436,6 @@ async function writeRunLogs(
 		const info = await getRunInfo(runRoot);
 		if (info.status !== "running" && written >= events.length) return;
 		await delay(1000);
-	}
-}
-
-async function startDetachedExecuteRun(
-	runId: string,
-	projectRoot: string,
-): Promise<void> {
-	const child = spawn(process.execPath, detachedExecuteRunArgs(runId), {
-		cwd: projectRoot,
-		detached: true,
-		stdio: "ignore",
-	});
-	await new Promise<void>((resolveSpawn, reject) => {
-		child.once("spawn", resolveSpawn);
-		child.once("error", reject);
-	});
-	child.unref();
-}
-
-function detachedExecuteRunArgs(runId: string): readonly string[] {
-	if (NORN_BUILD_INFO.kind === "github-release-binary")
-		return ["execute-run", runId];
-	const scriptPath = process.argv[1];
-	return scriptPath &&
-		isAbsolute(scriptPath) &&
-		/\.(?:c?m?js|ts)$/.test(scriptPath)
-		? [scriptPath, "execute-run", runId]
-		: ["execute-run", runId];
-}
-
-function startedRunInfo(input: {
-	readonly projectRoot: string;
-	readonly id: string;
-	readonly name: string;
-	readonly workflow: NornAnyWorkflowDeclaration;
-	readonly runRoot: string;
-	readonly createdAt: string;
-}): NornRunInfo {
-	return {
-		version: 2,
-		id: input.id,
-		name: input.name,
-		path: input.runRoot,
-		paths: {
-			project: input.projectRoot,
-			workspace: join(input.runRoot, "current", "workspace"),
-		},
-		entrypointWorkflowId: input.workflow.id,
-		currentWorkflowId: input.workflow.id,
-		status: "running",
-		health: "healthy",
-		startedAt: input.createdAt,
-		updatedAt: input.createdAt,
-	};
-}
-
-async function readOptionalRunLaunchRequest(runRoot: string) {
-	try {
-		return await readRunLaunchRequest(runRoot);
-	} catch (error) {
-		if (isNodeError(error) && error.code === "ENOENT") return undefined;
-		throw error;
 	}
 }
 
@@ -1590,6 +1553,8 @@ function writeJson(value: unknown): void {
 }
 
 function errorCode(error: unknown): string {
+	if (error instanceof NornExecutorStartupError)
+		return "EXECUTOR_STARTUP_FAILED";
 	if (error instanceof NornProjectLoadError) return error.code;
 	if (error instanceof SyntaxError) return "INVALID_JSON";
 	return "NORN_ERROR";

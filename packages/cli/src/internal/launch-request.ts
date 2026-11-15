@@ -44,6 +44,17 @@ export async function readRunLaunchRequest(
 	);
 }
 
+export async function readOptionalRunLaunchRequest(
+	runRoot: string,
+): Promise<NornRunLaunchRequest | undefined> {
+	try {
+		return await readRunLaunchRequest(runRoot);
+	} catch (error) {
+		if (isNodeError(error) && error.code === "ENOENT") return undefined;
+		throw error;
+	}
+}
+
 export async function writeRunResumeRequest(
 	runRoot: string,
 	request: NornRunResumeRequest,

@@ -11,13 +11,14 @@ import {
 } from "@vimhead.dev/norn";
 import { createRunFileCoordinator } from "./file-coordinator.ts";
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Value } from "typebox/value";
 import { NornAgentResponseCollector } from "./agent-response-tool.ts";
 import { errorMessage, NornRunStoppedError } from "./errors.ts";
 import {
 	clearRunResumeRequest,
+	LAUNCH_REQUEST_FILE_NAME,
 	matchesRunResumeRequest,
 	readOptionalRunResumeRequest,
 	RESUME_START_GRACE_MS,
@@ -52,6 +53,7 @@ export type NornEngineInput = {
 	readonly responseCollector?: NornAgentResponseCollector;
 	readonly gateMode?: "auto" | "pause";
 	readonly config?: Record<string, unknown>;
+	readonly onExecutorReady?: () => Promise<void>;
 };
 
 type RunSession = {
@@ -153,6 +155,7 @@ export class NornEngine {
 				const state = await NornRunStateStore.load(stagedRunRoot);
 				await state.prepareForResumeAfterRollback();
 			});
+			await rm(join(runRoot, LAUNCH_REQUEST_FILE_NAME), { force: true });
 			if (pendingRequest)
 				await clearRunResumeRequest({
 					runRoot,
@@ -275,6 +278,7 @@ export class NornEngine {
 	): Promise<NornRunResult> {
 		let currentStep = initialStep;
 		try {
+			await this.input.onExecutorReady?.();
 			for (let step = 1; step <= 1_000; step++) {
 				throwIfRunAborted(session.activeRun);
 				if (shouldPauseForGate(currentStep)) {

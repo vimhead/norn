@@ -82,7 +82,7 @@ export default [manifest_decide];
 		const resumed = await executeRun(["runs", "resume", runId], {
 			args: { answer: true },
 		});
-		assert.equal(resumed.run.status, "running");
+		assert.ok(["running", "completed"].includes(resumed.run.status));
 		assert.equal(
 			(await executeRun(["runs", "wait", runId])).run.status,
 			"completed",
@@ -92,9 +92,10 @@ export default [manifest_decide];
 				.status,
 			"pendingResume",
 		);
-		assert.equal(
-			(await executeRun(["runs", "resume", runId])).run.status,
-			"running",
+		assert.ok(
+			["running", "interrupted"].includes(
+				(await executeRun(["runs", "resume", runId])).run.status,
+			),
 		);
 		assert.equal(
 			(await executeRun(["runs", "wait", runId])).run.status,

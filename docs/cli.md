@@ -155,7 +155,11 @@ norn runs inspect <run>
 norn runs metrics <run>
 ```
 
-Start returns `{ "run": ... }` with `id`, `name`, and `path`, after launching a detached executor. This is acceptance of the launch, not success of the task. `runs wait` returns when the run is no longer running or inspection reports it unhealthy. Its successful process exit does not mean the workflow completed; callers check `run.status`, `run.health`, and outcome/failure information.
+Start returns `{ "run": ... }` with `id`, `name`, and `path` after the detached executor initializes its run storage and acknowledges readiness. Resume also waits for initialization. A fast workflow may already have completed or interrupted by the time the command returns; successful initialization is not task success. `runs wait` returns when the run is no longer running or inspection reports it unhealthy. Its successful process exit does not mean the workflow completed; callers check `run.status`, `run.health`, and outcome/failure information.
+
+Executor startup is bounded to 60 seconds. An early exit or initialization timeout returns a nonzero exit with error code `EXECUTOR_STARTUP_FAILED`, `runId`, `runRoot`, and `diagnosticsPath`. That file retains executor stdout and stderr, separately for each start/resume attempt and outside checkpoint rollback. Startup failures before a manifest exists remain inspectable; metrics contain no workflow activity. An abandoned launch without an acknowledgment becomes unhealthy rather than waiting indefinitely.
+
+IF startup fails before the initial checkpoint exists, THEN inspect `diagnosticsPath`, repair the cause, and start a new run. ELSE use the [saved checkpoints](recovery.md) for recovery. For example, fix a missing dependency and start again; do not wait indefinitely for a failed executor. A resume that fails during project loading preserves the prior gate or retry boundary, so it can be retried after repair.
 
 Run results expose `run.paths.project` and `run.paths.workspace` as absolute directories. `run.path` identifies the complete run storage directory, not the workspace. A completed capability's outputs are in `run.outcome.metadata`; file paths in `data` follow that workflow's declared convention. The [minimal example](../examples/minimal-workflow/README.md) returns a `greetingPath` relative to `run.paths.workspace`.
 
