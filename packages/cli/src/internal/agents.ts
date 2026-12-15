@@ -10,6 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type {
 	NornAgentCreateSessionInput,
+	NornAgentModelReference,
 	NornAgentPromptInput,
 	NornAgentRunRawAttempt,
 	NornAgentRunResult,
@@ -43,6 +44,40 @@ import {
 } from "./usage.ts";
 
 const DEFAULT_AGENT_ATTEMPTS = 3;
+const SNAPSHOT_DATE = /(?:^|[.-])\d{4}(?:\d{4}|-\d{2}-\d{2})(?:[.-]|$)/;
+const NUMERIC_VERSION = /^\d+(?:[.-]\d+)*$/;
+
+type AgentModel = NonNullable<CreateAgentSessionOptions["model"]>;
+
+function compareVersions(left: bigint[], right: bigint[]): number {
+	for (let index = 0; index < Math.min(left.length, right.length); index++) {
+		if (left[index] !== right[index])
+			return left[index] > right[index] ? 1 : -1;
+	}
+	return left.length - right.length;
+}
+
+function selectLatestModel(input: {
+	readonly pattern: string;
+	readonly models: readonly AgentModel[];
+}): AgentModel | undefined {
+	const [prefix, suffix] = input.pattern.split("*");
+	let latest: { model: AgentModel; version: bigint[] } | undefined;
+	for (const model of input.models) {
+		const { id } = model;
+		if (!id.startsWith(prefix) || !id.endsWith(suffix)) continue;
+		if (SNAPSHOT_DATE.test(id)) continue;
+		const match = id.slice(prefix.length, id.length - suffix.length);
+		if (!NUMERIC_VERSION.test(match)) continue;
+		const version = match.split(/[.-]/).map(BigInt);
+		if (latest) {
+			const order = compareVersions(version, latest.version);
+			if (order < 0 || (order === 0 && id >= latest.model.id)) continue;
+		}
+		latest = { model, version };
+	}
+	return latest?.model;
+}
 
 type NornAgentRunnerInput = {
 	readonly id: string;
@@ -121,7 +156,10 @@ export class NornAgentRunner {
 					.extensions.flatMap((extension) => [...extension.tools.keys()]),
 			],
 		});
-		const model = this.selectModel({ models: agentInput.models, services });
+		const { model, requestedModel } = this.selectModel({
+			models: agentInput.models,
+			services,
+		});
 		let session: AgentSession | undefined;
 		try {
 			({ session } = await createAgentSessionFromServices({
@@ -138,6 +176,7 @@ export class NornAgentRunner {
 				type: "agent.spawned",
 				label: agentInput.label,
 				cwd,
+				requestedModel,
 				model: { provider: model.provider, id: model.id },
 			});
 			return new CreatedNornAgentSession({
@@ -163,7 +202,7 @@ export class NornAgentRunner {
 	private selectModel(input: {
 		readonly models: NornAgentCreateSessionInput["models"];
 		readonly services: AgentSessionServices;
-	}): NonNullable<CreateAgentSessionOptions["model"]> {
+	}): { model: AgentModel; requestedModel: NornAgentModelReference } {
 		if (!Array.isArray(input.models) || input.models.length === 0)
 			throw new Error("Agent models must be a non-empty ordered list");
 		for (const [index, reference] of input.models.entries()) {
@@ -177,23 +216,35 @@ export class NornAgentRunner {
 				throw new Error(
 					`Agent models[${index}] requires non-empty provider and id strings`,
 				);
+			if (reference.provider.includes("*"))
+				throw new Error(`Agent models[${index}] requires an exact provider`);
+			if (reference.id.indexOf("*") !== reference.id.lastIndexOf("*"))
+				throw new Error(
+					`Agent models[${index}] allows only one version wildcard`,
+				);
 		}
+		const { modelRuntime } = input.services;
 		const reasons: string[] = [];
-		for (const reference of input.models) {
-			const name = `${reference.provider}/${reference.id}`;
-			const model = input.services.modelRuntime.getModel(
-				reference.provider,
-				reference.id,
-			);
+		for (const { provider, id } of input.models) {
+			const name = `${provider}/${id}`;
+			const isPattern = id.includes("*");
+			const model = isPattern
+				? selectLatestModel({
+						pattern: id,
+						models: modelRuntime.getModels(provider),
+					})
+				: modelRuntime.getModel(provider, id);
 			if (!model) {
-				reasons.push(`${name}: not registered`);
+				reasons.push(
+					`${name}: ${isPattern ? "no matching version" : "not registered"}`,
+				);
 				continue;
 			}
-			if (!input.services.modelRuntime.hasConfiguredAuth(reference.provider)) {
+			if (!modelRuntime.hasConfiguredAuth(provider)) {
 				reasons.push(`${name}: no configured credentials`);
 				continue;
 			}
-			return model;
+			return { model, requestedModel: { provider, id } };
 		}
 		throw new Error(`No usable agent models:\n${reasons.join("\n")}`);
 	}

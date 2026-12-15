@@ -34,7 +34,7 @@ const agentSession = await agents.createSession({
   label: "implementation",
   cwd: paths.workspace,
   models: [
-    { provider: "anthropic", id: "claude-sonnet-4-5" },
+    { provider: "anthropic", id: "claude-sonnet-*" },
     { provider: "openai-codex", id: "gpt-5.5" },
   ],
   tools: ["read", "bash", "edit", "write"],
@@ -102,9 +102,25 @@ return run.complete({ summary: result.summary });
 | IF tool closures contain per-agent state, THEN create fresh definitions for each agent. ELSE shared definitions can use a shared dependency.       | Create queue tools separately for each claim owner.                  | Reuse one owner's closures across competing workers.               |
 | IF tool dependencies need cleanup, THEN retain ownership with `try/finally` around session creation and use. ELSE no cleanup wrapper is necessary. | Close an author-opened connection after the agent finishes or fails. | Expect a tool definition to provide automatic connection disposal. |
 
+## Choosing a model
+
+Both `agents.createSession` and `agents.prompt` require `models`: a non-empty ordered list of `{ provider, id }` references. Norn selects the first entry with a registered match and configured provider credentials. It resolves the list once per session, not per turn. If no entry qualifies, session creation fails with the reasons. Configured credentials do not guarantee provider access, and inference failures do not select another model.
+
+Use an exact provider and either a pinned ID or one `*` in the ID. The wildcard matches one or more numeric components separated by dots or hyphens. Everything else is literal.
+
+| ID                | Matches             | Excludes                            |
+| ----------------- | ------------------- | ----------------------------------- |
+| `claude-sonnet-*` | `claude-sonnet-4-5` | `claude-opus-4-5`                   |
+| `gpt-5.*`         | `gpt-5.10`          | `gpt-5.10-mini`, `gpt-5.10-preview` |
+| `gpt-*-mini`      | `gpt-5.1-mini`      | `gpt-5.1`                           |
+
+The highest matching version in the provider's loaded catalog wins, not the most recent release by date. Components compare numerically (`5.10` beats `5.9`); a longer version wins after a shared prefix, then the lexically first ID breaks ties. Wildcards skip dated snapshots (`YYYYMMDD` or `YYYY-MM-DD`). Use an exact ID to pin a snapshot.
+
+The [run manifest](persistence.md#filesystem-boundaries) records the selected entry as `requestedModel` and the concrete `{ provider, id }` as `model` in each `agent.spawned` event.
+
 ## Prompts, tools, and resource loading
 
-Each session loads resources for its `cwd` and [Norn configuration](providers.md#norn-configuration). Both `agents.createSession` and `agents.prompt` require `models`: a non-empty ordered list of `{ provider, id }` references. The first registered model with configured provider credentials is selected for the session; missing models and unconfigured providers are skipped. If none qualify, session creation fails with the reasons. Configured credentials do not guarantee provider access, and inference failures do not select another model. `thinkingLevel` is optional and uses Pi's configured default when omitted. Discoverable settings, skills, context files, and extensions can affect the session. It does **not** inherit the outer conversation or its in-memory tool registrations. Loaded extensions may change active tools; the requested tool list alone is not an adversarial restriction.
+Each session loads resources for its `cwd` and [Norn configuration](providers.md#norn-configuration). `thinkingLevel` is optional and uses Pi's configured default when omitted. Discoverable settings, skills, context files, and extensions can affect the session. It does **not** inherit the outer conversation or its in-memory tool registrations. Loaded extensions may change active tools; the requested tool list alone is not an adversarial restriction.
 
 `systemPrompt` replaces the base prompt; `appendSystemPrompt` adds to resource-loader append content. Pi's default self-documentation block is absent with a custom base prompt. Context files and applicable skill advertisements can still be appended by Pi. Norn currently does not automatically inject a Norn authoring bootstrap.
 
