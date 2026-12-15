@@ -40,12 +40,15 @@ function runHook(input: {
 	payload: unknown;
 	env?: NodeJS.ProcessEnv;
 	command?: string;
+	group?: string;
 }) {
 	return new Promise<{ stdout: string; stderr: string; code: number | null }>(
 		(resolve, reject) => {
 			const child = spawn(
 				input.command ?? process.execPath,
-				input.command ? [] : [hookScript],
+				input.command
+					? []
+					: [hookScript, ...(input.group ? [input.group] : [])],
 				{
 					cwd: input.cwd,
 					env: { ...process.env, ...input.env },
@@ -81,7 +84,7 @@ const expectedContext =
 	"<norn-docs-intro>\nSelected runtime docs\n</norn-docs-intro>\n\nSelected project workflows";
 
 for (const source of ["startup", "clear", "compact"]) {
-	test(`Claude Code ${source} delivers selected runtime context from the session directory`, async (context) => {
+	test(`Legacy Claude Code ${source} invocation delivers both introductions from the session directory`, async (context) => {
 		const fixture = await createFixture(context);
 		const calledFrom = join(fixture.root, "called-from");
 		await writeExecutable(
@@ -170,12 +173,15 @@ for (const overrides of [
 	test(`Claude Code skips duplicate or delegated context: ${JSON.stringify(overrides)}`, async (context) => {
 		const fixture = await createFixture(context);
 		await writeFile(join(fixture.cwd, ".nornrc.json"), "invalid JSON");
-		const result = await runHook({
-			cwd: fixture.cwd,
-			payload: session(fixture.cwd, overrides),
-			env: { NORN_EXECUTABLE: join(fixture.root, "missing-runtime") },
-		});
-		assert.deepEqual(result, { code: 0, stdout: "", stderr: "" });
+		for (const group of ["docs", "workflows"]) {
+			const result = await runHook({
+				group,
+				cwd: fixture.cwd,
+				payload: session(fixture.cwd, overrides),
+				env: { NORN_EXECUTABLE: join(fixture.root, "missing-runtime") },
+			});
+			assert.deepEqual(result, { code: 0, stdout: "", stderr: "" });
+		}
 	});
 }
 
@@ -187,10 +193,6 @@ const failures = [
 	["invalid JSON", 'process.stdout.write("secret diagnostic");'],
 	["missing intro", 'process.stdout.write("{}");'],
 	["wrong intro type", "process.stdout.write(JSON.stringify({ intro: 42 }));"],
-	[
-		"oversized response",
-		'process.stdout.write(JSON.stringify({ intro: "a".repeat(16_385) }));',
-	],
 ] as const;
 
 for (const group of ["docs", "workflows"]) {
@@ -203,6 +205,7 @@ for (const group of ["docs", "workflows"]) {
 				`if (process.argv[2] === ${JSON.stringify(group)}) { ${source} } else { process.stdout.write(JSON.stringify({ intro: "Valid intro" })); }`,
 			);
 			const result = await runHook({
+				group,
 				cwd: fixture.cwd,
 				payload: session(fixture.cwd),
 				env: { NORN_EXECUTABLE: executable },
@@ -215,23 +218,47 @@ for (const group of ["docs", "workflows"]) {
 	}
 }
 
-for (const intro of ["  ", "a".repeat(6_000)]) {
-	test(`Claude Code rejects empty docs or combined context beyond the host limit (${intro.length})`, async (context) => {
-		const fixture = await createFixture(context);
-		const executable = join(fixture.root, "norn");
-		await writeExecutable(
-			executable,
-			`process.stdout.write(JSON.stringify({ intro: ${JSON.stringify(intro)} }));`,
-		);
-		const result = await runHook({
-			cwd: fixture.cwd,
-			payload: session(fixture.cwd),
-			env: { NORN_EXECUTABLE: executable },
-		});
-		assert.equal(result.code, 1);
-		assert.equal(result.stdout, "");
+test("Claude Code rejects blank documentation but skips an empty workflow catalog", async (context) => {
+	const fixture = await createFixture(context);
+	const executable = join(fixture.root, "norn");
+	await writeExecutable(
+		executable,
+		'process.stdout.write(JSON.stringify({ intro: process.argv[2] === "docs" ? "  " : "" }));',
+	);
+	const input = {
+		cwd: fixture.cwd,
+		payload: session(fixture.cwd),
+		env: { NORN_EXECUTABLE: executable },
+	};
+	const docs = await runHook({ ...input, group: "docs" });
+	assert.equal(docs.code, 1);
+	assert.equal(docs.stdout, "");
+	assert.deepEqual(await runHook({ ...input, group: "workflows" }), {
+		code: 0,
+		stdout: "",
+		stderr: "",
 	});
-}
+});
+
+test("Claude Code forwards a large workflow introduction independently of docs", async (context) => {
+	const fixture = await createFixture(context);
+	const executable = join(fixture.root, "norn");
+	await writeExecutable(
+		executable,
+		'if (process.argv[2] !== "workflows") process.exit(1); process.stdout.write(JSON.stringify({ intro: "界".repeat(12_000) }));',
+	);
+	const result = await runHook({
+		group: "workflows",
+		cwd: fixture.cwd,
+		payload: session(fixture.cwd),
+		env: { NORN_EXECUTABLE: executable },
+	});
+	assert.equal(result.code, 0);
+	assert.equal(
+		JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
+		"界".repeat(12_000),
+	);
+});
 
 for (const payload of [null, {}, { hook_event_name: "PreToolUse" }]) {
 	test(`Claude Code rejects invalid hook input: ${JSON.stringify(payload)}`, async (context) => {
@@ -295,29 +322,42 @@ test("Claude Code marketplace hook runs from a relocated installation without de
 	assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
 	const [registration] = hooks.hooks.SessionStart;
 	assert.equal(registration.matcher, "startup|clear|compact");
-	assert.equal(registration.hooks.length, 1);
-	const hook = registration.hooks[0];
-	assert.equal(hook.type, "command");
-	assert.equal(hook.timeout, 15);
+	assert.equal(registration.hooks.length, 2);
 	await writeFile(join(fixture.cwd, ".nornrc.json"), "invalid JSON");
 	const executable = join(fixture.root, "runtime with spaces");
+	const calls = join(fixture.root, "calls");
 	await writeExecutable(
 		executable,
-		'process.stdout.write(JSON.stringify({ intro: process.argv[2] === "docs" ? "Installed runtime docs" : "" }));',
+		`
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+process.stdout.write(JSON.stringify({ intro: process.argv[2] === "docs" ? "d".repeat(3_000) : "w".repeat(8_000) }));
+`,
 	);
-	const result = await runHook({
-		cwd: fixture.cwd,
-		payload: session(fixture.cwd),
-		command: hook.command,
-		env: { CLAUDE_PLUGIN_ROOT: pluginRoot, NORN_EXECUTABLE: executable },
-	});
-	assert.equal(result.code, 0);
-	assert.equal(result.stderr, "");
-	assert.deepEqual(JSON.parse(result.stdout), {
-		hookSpecificOutput: {
-			hookEventName: "SessionStart",
-			additionalContext:
-				"<norn-docs-intro>\nInstalled runtime docs\n</norn-docs-intro>",
-		},
-	});
+	const contexts = await Promise.all(
+		registration.hooks.map(
+			async (hook: { type: string; timeout: number; command: string }) => {
+				assert.equal(hook.type, "command");
+				assert.equal(hook.timeout, 15);
+				const result = await runHook({
+					cwd: fixture.cwd,
+					payload: session(fixture.cwd),
+					command: hook.command,
+					env: { CLAUDE_PLUGIN_ROOT: pluginRoot, NORN_EXECUTABLE: executable },
+				});
+				assert.equal(result.code, 0);
+				assert.equal(result.stderr, "");
+				const { hookSpecificOutput } = JSON.parse(result.stdout);
+				assert.equal(hookSpecificOutput.hookEventName, "SessionStart");
+				return hookSpecificOutput.additionalContext;
+			},
+		),
+	);
+	assert.deepEqual(contexts.sort(), [
+		`<norn-docs-intro>\n${"d".repeat(3_000)}\n</norn-docs-intro>`,
+		"w".repeat(8_000),
+	]);
+	assert.deepEqual((await readFile(calls, "utf8")).trim().split("\n").sort(), [
+		"docs intro",
+		"workflows intro",
+	]);
 });

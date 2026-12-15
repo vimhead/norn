@@ -150,6 +150,24 @@ test("Cursor hook passes explicit executable paths as executable names", async (
 	});
 });
 
+test("Cursor delivers a large workflow catalog in full alongside docs", async (context) => {
+	const fixture = await createFixture(context);
+	const executable = join(fixture.root, "norn");
+	await writeExecutable(
+		executable,
+		'process.stdout.write(JSON.stringify({ intro: process.argv[2] === "docs" ? "Docs" : "界".repeat(12_000) }));',
+	);
+	const result = await runHook({
+		cwd: fixture.cwd,
+		env: { NORN_EXECUTABLE: executable },
+	});
+	assert.equal(result.stderr, "");
+	assert.equal(
+		JSON.parse(result.stdout).additional_context,
+		`<norn-docs-intro>\nDocs\n</norn-docs-intro>\n\n${"界".repeat(12_000)}`,
+	);
+});
+
 const failures: [string, string][] = [
 	[
 		"nonzero exit",
@@ -160,8 +178,8 @@ const failures: [string, string][] = [
 	["wrong intro type", "process.stdout.write(JSON.stringify({ intro: 42 }));"],
 	["empty intro", 'process.stdout.write(JSON.stringify({ intro: "  " }));'],
 	[
-		"oversized intro",
-		`process.stdout.write(JSON.stringify({ intro: "a".repeat(16_385) }));`,
+		"subprocess output exceeding the transport buffer",
+		`process.stdout.write(JSON.stringify({ intro: "a".repeat(2 ** 21) }));`,
 	],
 ];
 

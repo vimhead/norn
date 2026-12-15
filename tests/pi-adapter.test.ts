@@ -319,6 +319,7 @@ test("changing the executable invalidates context without running a subprocess a
 test("adapter delivers runtime workflow XML verbatim and refreshes or removes it at session start", async (context) => {
 	const fixture = await createAdapterFixture(context);
 	const intro =
+		"界".repeat(12_000) +
 		"Runtime selection guidance\n<available_norn_workflows>\n  <workflow><id>example.brief</id><instructions>Use when researching.</instructions></workflow>\n</available_norn_workflows>";
 	fixture.workflowsResult = {
 		stdout: JSON.stringify({ intro }),
@@ -430,13 +431,13 @@ const failures: [string, ExecResult | Error][] = [
 		},
 	],
 	[
-		"oversized intro",
+		"truncated transport response",
 		{
-			stdout: JSON.stringify({ intro: "a".repeat(16_385) }),
+			stdout: JSON.stringify({ intro: "incomplete" }),
 			stderr: "",
 			code: 0,
 			killed: false,
-			truncated: false,
+			truncated: true,
 		},
 	],
 ];

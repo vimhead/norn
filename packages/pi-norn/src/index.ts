@@ -105,7 +105,7 @@ async function loadIntroduction(input: {
 		[...input.invocation.args, input.group, "intro"],
 		{ cwd: input.cwd, timeout: 10_000 },
 	);
-	if (result.killed || result.code !== 0)
+	if (result.killed || result.truncated || result.code !== 0)
 		throw new Error(`Norn ${input.group} intro did not complete successfully`);
 	const response: unknown = JSON.parse(result.stdout);
 	if (
@@ -113,8 +113,7 @@ async function loadIntroduction(input: {
 		typeof response !== "object" ||
 		!("intro" in response) ||
 		typeof response.intro !== "string" ||
-		(input.group === "docs" && response.intro.trim().length === 0) ||
-		Buffer.byteLength(response.intro, "utf8") > 16_384
+		(input.group === "docs" && response.intro.trim().length === 0)
 	) {
 		throw new Error("Invalid Norn introduction response");
 	}

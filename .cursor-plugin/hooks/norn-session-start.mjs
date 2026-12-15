@@ -3,6 +3,7 @@ import { RuntimeResolutionError } from "../../packages/core/src/runtime-resoluti
 
 try {
 	const additional_context = await loadHostIntroduction({
+		groups: ["docs", "workflows"],
 		executableOverride: process.env.NORN_EXECUTABLE || null,
 		cwd:
 			process.env.CURSOR_PROJECT_DIR ||

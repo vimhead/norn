@@ -19,7 +19,7 @@ export function renderNornWorkflowsIntro(
 	if (entrypoints.length === 0) return "";
 	return [
 		"The following Norn workflows are available in the current project.",
-		"When a task matches, use `workflows inspect <id>` with the runtime specified above to load its current contract.",
+		"When a task matches, use `workflows inspect <id>` with the runtime specified in the Norn documentation introduction to load its current contract.",
 		"Use `workflows list` to refresh this snapshot after workflow changes.",
 		"",
 		"<available_norn_workflows>",

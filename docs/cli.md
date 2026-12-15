@@ -120,7 +120,7 @@ or partial advertisement. Like [other discovery commands](projects.md#import-and
 it evaluates module-level code but does not execute workflows or create run state.
 
 Adapters can request `docs intro` and `workflows intro` from the same selected
-executable and deliver the returned text in that order. Neither command injects
+executable and deliver the returned text together or independently. Neither command injects
 context itself. The advertisement is a snapshot, not a replacement for live
 workflow listing and inspection after source changes.
 

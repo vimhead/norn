@@ -252,8 +252,11 @@ To select a different runtime, launch Claude Code with
 documentation and the workflows in the session's working directory; it does not
 install Norn or configure authentication for Norn agents.
 
-Context is added on startup, `/clear`, and compaction, not again on resume or
-fork. Named-agent sessions (`--agent`) and subagent hook calls are excluded.
+On startup, `/clear`, and compaction, two independent hooks supply the documentation
+and workflow introductions. Claude Code applies its [hook output limit](https://code.claude.com/docs/en/hooks#json-output)
+to each separately. If the workflow list is incomplete, use `workflows list` with
+the runtime from the documentation introduction. Neither hook adds context on
+resume or fork. Named-agent sessions (`--agent`) and subagent hook calls are excluded.
 Existing instructions and prompts are preserved. Introduction failures appear as
 hook errors without falling back to another runtime.
 

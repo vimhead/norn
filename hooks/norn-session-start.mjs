@@ -29,12 +29,18 @@ async function deliverIntroduction() {
 		!["startup", "clear", "compact"].includes(session.source)
 	)
 		return;
+	const groups = process.argv.slice(2);
+	if (
+		groups.length > 1 ||
+		(groups.length && !["docs", "workflows"].includes(groups[0]))
+	)
+		throw new Error("Expected docs or workflows");
 	const additionalContext = await loadHostIntroduction({
+		groups: groups.length ? groups : ["docs", "workflows"],
 		executableOverride: process.env.NORN_EXECUTABLE || null,
 		cwd: session.cwd,
 	});
-	if (additionalContext.length > 10_000)
-		throw new Error("Introduction exceeds Claude Code context limit");
+	if (!additionalContext) return;
 	process.stdout.write(
 		`${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext } })}\n`,
 	);
@@ -44,7 +50,7 @@ try {
 	await deliverIntroduction();
 } catch (error) {
 	process.stderr.write(
-		`Norn introduction unavailable.${error instanceof RuntimeResolutionError ? ` ${error.message}` : ""} Check NORN_EXECUTABLE or .nornrc.json and run the selected runtime with 'docs intro' and 'workflows intro' in the project directory to diagnose; check the combined introduction fits Claude Code's 10000-character hook limit, then start a new Claude Code session to retry.\n`,
+		`Norn introduction unavailable.${error instanceof RuntimeResolutionError ? ` ${error.message}` : ""} Check NORN_EXECUTABLE or .nornrc.json and run the selected runtime with 'docs intro' and 'workflows intro' in the project directory to diagnose, then start a new Claude Code session to retry.\n`,
 	);
 	process.exitCode = 1;
 }
