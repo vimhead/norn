@@ -104,19 +104,21 @@ return run.complete({ summary: result.summary });
 
 ## Choosing a model
 
-Both `agents.createSession` and `agents.prompt` require `models`: a non-empty ordered list of `{ provider, id }` references. Norn selects the first entry with a registered match and configured provider credentials. It resolves the list once per session, not per turn. If no entry qualifies, session creation fails with the reasons. Configured credentials do not guarantee provider access, and inference failures do not select another model.
+`models` is a non-empty, ordered list of `{ provider, id }` references. At session creation, Norn selects the first matching model with configured credentials. Inference failures do not trigger fallback.
 
-Use an exact provider and either a pinned ID or one `*` in the ID. The wildcard matches one or more numeric components separated by dots or hyphens. Everything else is literal.
+Use an exact provider and either a pinned ID or one `*` in the ID to select the highest matching numeric version:
 
-| ID                | Matches             | Excludes                            |
-| ----------------- | ------------------- | ----------------------------------- |
-| `claude-sonnet-*` | `claude-sonnet-4-5` | `claude-opus-4-5`                   |
-| `gpt-5.*`         | `gpt-5.10`          | `gpt-5.10-mini`, `gpt-5.10-preview` |
-| `gpt-*-mini`      | `gpt-5.1-mini`      | `gpt-5.1`                           |
+```ts
+const models = [
+  { provider: "anthropic", id: "claude-sonnet-*" },
+  { provider: "openai-codex", id: "gpt-5.*" },
+  { provider: "openai", id: "gpt-*-mini" },
+] as const;
+```
 
-The highest matching version in the provider's loaded catalog wins, not the most recent release by date. Components compare numerically (`5.10` beats `5.9`); a longer version wins after a shared prefix, then the lexically first ID breaks ties. Wildcards skip dated snapshots (`YYYYMMDD` or `YYYY-MM-DD`). Use an exact ID to pin a snapshot.
+The wildcard matches numeric components separated by dots or hyphens, excluding dated snapshots. All other text is literal.
 
-The [run manifest](persistence.md#filesystem-boundaries) records the selected entry as `requestedModel` and the concrete `{ provider, id }` as `model` in each `agent.spawned` event.
+The `agent.spawned` event in the [run manifest](persistence.md#filesystem-boundaries) records both `requestedModel` and the resolved `model`.
 
 ## Prompts, tools, and resource loading
 
