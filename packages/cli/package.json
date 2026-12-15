@@ -43,7 +43,7 @@
 		"@vimhead.dev/norn-core": "workspace:*"
 	},
 	"dependencies": {
-		"@earendil-works/pi-coding-agent": "1.5.2",
+		"@earendil-works/pi-coding-agent": "1.10.0",
 		"@vimhead.dev/norn": "workspace:*",
 		"jiti": "^2.7.0",
 		"typebox": "^1.4.7"
