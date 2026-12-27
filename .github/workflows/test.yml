@@ -1,0 +1,50 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm check
+      - run: pnpm test
+
+  integration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: norn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: norn
+      - uses: actions/checkout@v4
+        with:
+          repository: vimhead/utgard
+          ref: f5512fe34f0913d53c3607baa3b3ee6583032d6f
+          path: utgard
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: norn/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci && npm run build
+        working-directory: utgard
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration

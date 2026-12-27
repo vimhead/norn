@@ -1,0 +1,58 @@
+{
+	"name": "@vimhead.dev/norn",
+	"version": "0.1.0-tip.0",
+	"description": "Build durable MCP applications with TypeScript workflows and agents.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/vimhead/norn.git",
+		"directory": "packages/sdk"
+	},
+	"homepage": "https://github.com/vimhead/norn#readme",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"publishConfig": {
+		"access": "public",
+		"tag": "tip"
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"bin",
+		"assets/documentation.json"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./schema": {
+			"types": "./dist/schema.d.ts",
+			"import": "./dist/schema.js"
+		},
+		"./runtime": {
+			"types": "./dist/runtime.d.ts",
+			"import": "./dist/runtime.js"
+		},
+		"./mcp": {
+			"types": "./dist/mcp.d.ts",
+			"import": "./dist/mcp.js"
+		}
+	},
+	"scripts": {
+		"build": "node ../../scripts/build-package.ts"
+	},
+	"devDependencies": {
+		"@vimhead.dev/norn-core": "workspace:*"
+	},
+	"dependencies": {
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"typebox": "^1.4.7",
+		"@modelcontextprotocol/server": "2.6.0"
+	},
+	"bin": {
+		"norn-pi": "./bin/norn-pi.mjs"
+	}
+}

@@ -1,0 +1,9 @@
+{
+	"extends": "./tsconfig.json",
+	"include": [
+		"scripts/integration.mts",
+		"packages/*/src/*.integration.test.ts",
+		"vitest.harness.ts"
+	],
+	"exclude": []
+}

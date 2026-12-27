@@ -1,0 +1,9 @@
+{
+	"name": "Ada",
+	"next": {
+		"workflow": "greetingConsumer.saveJson",
+		"forwardArgs": {
+			"batchId": "batch-17"
+		}
+	}
+}

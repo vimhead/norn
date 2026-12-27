@@ -1,0 +1,32 @@
+{
+	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
+	"extends": ["config:recommended"],
+	"schedule": ["* 0-5 * * *"],
+	"platformAutomerge": false,
+	"osvVulnerabilityAlerts": true,
+	"lockFileMaintenance": {
+		"enabled": true,
+		"schedule": ["* 0-5 * * 1"]
+	},
+	"packageRules": [
+		{
+			"matchPackageNames": ["@earendil-works/pi-*"],
+			"groupName": "Pi"
+		},
+		{
+			"matchUpdateTypes": ["minor", "patch"],
+			"automerge": true
+		}
+	],
+	"customManagers": [
+		{
+			"customType": "regex",
+			"managerFilePatterns": ["/^\\.github/workflows/release\\.yml$/"],
+			"matchStrings": [
+				"npm install --global npm@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+			],
+			"depNameTemplate": "npm",
+			"datasourceTemplate": "npm"
+		}
+	]
+}

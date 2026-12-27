@@ -1,0 +1,39 @@
+{
+	"name": "@vimhead.dev/cursor-norn",
+	"version": "0.1.0-tip.0",
+	"description": "Bind a Norn MCP application to Cursor sessions.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/vimhead/norn.git",
+		"directory": "packages/cursor-norn"
+	},
+	"homepage": "https://github.com/vimhead/norn#readme",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"publishConfig": {
+		"access": "public",
+		"tag": "tip"
+	},
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "node ../../scripts/build-package.ts"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/client": "2.6.0"
+	},
+	"devDependencies": {
+		"@vimhead.dev/norn-core": "workspace:*"
+	}
+}

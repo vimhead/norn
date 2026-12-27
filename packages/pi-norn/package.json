@@ -1,0 +1,48 @@
+{
+	"name": "@vimhead.dev/pi-norn",
+	"version": "0.1.0-tip.0",
+	"description": "Bind a Norn MCP application to Pi sessions.",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/vimhead/norn.git",
+		"directory": "packages/pi-norn"
+	},
+	"homepage": "https://github.com/vimhead/norn#readme",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"publishConfig": {
+		"access": "public",
+		"tag": "tip"
+	},
+	"files": [
+		"dist",
+		"README.md"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "node ../../scripts/build-package.ts"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/client": "2.6.0"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"peerDependenciesMeta": {
+		"@earendil-works/pi-coding-agent": {
+			"optional": true
+		}
+	},
+	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@vimhead.dev/norn-core": "workspace:*"
+	}
+}

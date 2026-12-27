@@ -1,0 +1,46 @@
+{
+	"name": "norn-workspace",
+	"version": "0.1.0-tip.0",
+	"private": true,
+	"type": "module",
+	"license": "MIT",
+	"packageManager": "pnpm@12.18.0",
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"scripts": {
+		"prepare": "husky",
+		"build": "pnpm documentation:generate && pnpm -r run build",
+		"documentation:generate": "node scripts/generate-documentation-assets.ts",
+		"check": "pnpm build && tsc --noEmit",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"test": "vitest run",
+		"test:integration": "node scripts/integration.mts",
+		"test:harness": "PATH=/opt/harness/node_modules/.bin:$PATH vitest run --config vitest.harness.ts",
+		"pack:dry": "pnpm check && node scripts/pack-packages.ts",
+		"release:pack": "pnpm check && node scripts/pack-packages.ts",
+		"release:prepare": "node scripts/prepare-release.ts",
+		"release:publish": "node scripts/publish-packages.ts"
+	},
+	"lint-staged": {
+		"*.{ts,tsx,js,mjs,cjs,json,jsonc,md,yaml,yml}": "prettier --write"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-ai": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@modelcontextprotocol/client": "2.6.0",
+		"@types/node": "^26.6.6",
+		"@vimhead.dev/norn": "workspace:*",
+		"@vimhead.dev/norn-core": "workspace:*",
+		"@vimhead.dev/utgard": "link:../utgard",
+		"bun": "1.4.4",
+		"esbuild": "^0.28.1",
+		"husky": "9.1.7",
+		"lint-staged": "17.6.0",
+		"prettier": "3.10.1",
+		"typebox": "^1.4.7",
+		"typescript": "^7.0.2",
+		"vitest": "^5.1.0"
+	}
+}
